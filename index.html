@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f1e46" />
+  <meta name="description" content="融匯 CWA 當前實測與未來 8 小時預報的台灣智能氣象查詢應用" />
+
+  <!-- PWA -->
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icons/icon-192x192.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon.ico" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="微雨窗前" />
+  <meta name="mobile-web-app-capable" content="yes" />
+
+  <!-- Open Graph -->
+  <meta property="og:title"       content="微雨窗前 - 台灣氣象智能查詢站" />
+  <meta property="og:description" content="融匯 CWA 當前實測與未來 8 小時預報" />
+  <meta property="og:image"       content="icons/icon-512x512.png" />
+  <meta property="og:type"        content="website" />
+
+  <title>微雨窗前 · 台灣氣象智能查詢站</title>
+
+  <style>
+    /* ── Reset & Base ────────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --sky-deep:    #0a1628;
+      --sky-mid:     #0f1e46;
+      --sky-horizon: #1a3a7a;
+      --accent:      #4a9eff;
+      --accent-glow: rgba(74,158,255,.35);
+      --rain:        rgba(160,210,255,.75);
+      --cloud:       rgba(200,230,255,.12);
+      --text:        #c8e0ff;
+      --text-dim:    rgba(200,224,255,.55);
+      --glass:       rgba(255,255,255,.06);
+      --glass-border:rgba(255,255,255,.12);
+      --radius:      16px;
+      --safe-top:    env(safe-area-inset-top, 0px);
+      --safe-bot:    env(safe-area-inset-bottom, 0px);
+    }
+
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      background: var(--sky-deep);
+      color: var(--text);
+      font-family: 'Noto Serif TC', 'Georgia', serif;
+    }
+
+    /* ── Animated Background ─────────────────────────────────────────────── */
+    .bg {
+      position: fixed; inset: 0; z-index: 0;
+      background: linear-gradient(160deg, var(--sky-deep) 0%, var(--sky-mid) 45%, var(--sky-horizon) 100%);
+      overflow: hidden;
+    }
+
+    /* Stars */
+    .stars {
+      position: absolute; inset: 0;
+      background-image:
+        radial-gradient(1px 1px at 15% 20%, rgba(255,255,255,.6) 0%, transparent 100%),
+        radial-gradient(1px 1px at 35% 8%,  rgba(255,255,255,.5) 0%, transparent 100%),
+        radial-gradient(1px 1px at 62% 15%, rgba(255,255,255,.4) 0%, transparent 100%),
+        radial-gradient(1px 1px at 80% 5%,  rgba(255,255,255,.7) 0%, transparent 100%),
+        radial-gradient(1px 1px at 92% 25%, rgba(255,255,255,.5) 0%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 50% 30%, rgba(255,255,255,.3) 0%, transparent 100%);
+      animation: twinkle 4s ease-in-out infinite alternate;
+    }
+    @keyframes twinkle {
+      from { opacity: .6; }
+      to   { opacity: 1;  }
+    }
+
+    /* Rain drops */
+    .rain-layer {
+      position: absolute; inset: -10% 0 0;
+      pointer-events: none;
+    }
+    .drop {
+      position: absolute;
+      width: 1.5px;
+      background: linear-gradient(to bottom, transparent, var(--rain));
+      border-radius: 2px;
+      animation: fall linear infinite;
+    }
+    @keyframes fall {
+      from { transform: translateY(-10vh); opacity: 0; }
+      10%  { opacity: 1; }
+      90%  { opacity: .8; }
+      to   { transform: translateY(110vh); opacity: 0; }
+    }
+
+    /* Clouds */
+    .cloud-layer {
+      position: absolute; top: 0; left: 0; right: 0; height: 40%;
+      pointer-events: none;
+    }
+    .cloud-shape {
+      position: absolute;
+      background: var(--cloud);
+      border-radius: 50%;
+      filter: blur(20px);
+      animation: drift linear infinite;
+    }
+    @keyframes drift {
+      from { transform: translateX(-120%); }
+      to   { transform: translateX(120vw); }
+    }
+
+    /* ── Layout Shell ────────────────────────────────────────────────────── */
+    .shell {
+      position: relative; z-index: 1;
+      height: 100vh;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      padding-top: var(--safe-top);
+      padding-bottom: var(--safe-bot);
+    }
+
+    /* ── Header ──────────────────────────────────────────────────────────── */
+    header {
+      padding: 14px 20px 10px;
+      display: flex; align-items: center; justify-content: space-between;
+      background: linear-gradient(to bottom, rgba(10,22,40,.9), transparent);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--glass-border);
+    }
+
+    .brand {
+      display: flex; align-items: center; gap: 10px;
+    }
+    .brand-icon {
+      width: 36px; height: 36px;
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px;
+    }
+    .brand-text h1 {
+      font-size: .95rem;
+      font-weight: 600;
+      letter-spacing: .12em;
+      color: var(--text);
+    }
+    .brand-text p {
+      font-size: .65rem;
+      color: var(--text-dim);
+      letter-spacing: .06em;
+    }
+
+    .header-actions {
+      display: flex; gap: 8px;
+    }
+    .icon-btn {
+      width: 34px; height: 34px;
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer; color: var(--text);
+      transition: background .2s, border-color .2s;
+      font-size: 15px;
+    }
+    .icon-btn:hover { background: rgba(74,158,255,.18); border-color: var(--accent); }
+
+    /* Install button */
+    #install-btn {
+      display: none;
+      padding: 0 12px;
+      width: auto;
+      font-size: .72rem;
+      letter-spacing: .04em;
+      gap: 5px;
+      background: linear-gradient(135deg, rgba(74,158,255,.25), rgba(74,158,255,.1));
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    #install-btn.visible { display: flex; }
+
+    /* ── iframe container ────────────────────────────────────────────────── */
+    .frame-wrap {
+      position: relative;
+      overflow: hidden;
+    }
+    .frame-wrap iframe {
+      width: 100%; height: 100%;
+      border: none;
+      display: block;
+      background: transparent;
+    }
+
+    /* Loading overlay */
+    .frame-loading {
+      position: absolute; inset: 0;
+      background: var(--sky-mid);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 16px;
+      transition: opacity .6s ease, visibility .6s;
+    }
+    .frame-loading.hidden {
+      opacity: 0;
+      visibility: hidden;
+    }
+    .loader-rain {
+      display: flex; gap: 6px; align-items: flex-end; height: 40px;
+    }
+    .loader-drop {
+      width: 3px; border-radius: 2px;
+      background: linear-gradient(to bottom, transparent, var(--accent));
+      animation: load-bounce .8s ease-in-out infinite;
+    }
+    .loader-drop:nth-child(1) { height: 20px; animation-delay: 0s;   }
+    .loader-drop:nth-child(2) { height: 32px; animation-delay: .1s;  }
+    .loader-drop:nth-child(3) { height: 24px; animation-delay: .2s;  }
+    .loader-drop:nth-child(4) { height: 36px; animation-delay: .3s;  }
+    .loader-drop:nth-child(5) { height: 18px; animation-delay: .4s;  }
+    @keyframes load-bounce {
+      0%, 100% { transform: scaleY(.5); opacity: .4; }
+      50%       { transform: scaleY(1); opacity: 1;  }
+    }
+    .loader-text {
+      font-size: .8rem;
+      color: var(--text-dim);
+      letter-spacing: .1em;
+    }
+
+    /* ── Status bar ──────────────────────────────────────────────────────── */
+    .status-bar {
+      padding: 6px 20px;
+      display: flex; align-items: center; justify-content: space-between;
+      background: rgba(10,22,40,.85);
+      backdrop-filter: blur(10px);
+      border-top: 1px solid var(--glass-border);
+      font-size: .65rem;
+      color: var(--text-dim);
+    }
+    .status-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: #4eff8e;
+      box-shadow: 0 0 6px #4eff8e;
+      display: inline-block; margin-right: 5px;
+      animation: pulse-dot 2s ease-in-out infinite;
+    }
+    .status-dot.offline { background: #ff6b4e; box-shadow: 0 0 6px #ff6b4e; }
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: .4; }
+    }
+    .status-right { display: flex; gap: 12px; }
+
+    /* ── Offline Banner ──────────────────────────────────────────────────── */
+    .offline-banner {
+      display: none;
+      position: fixed; top: calc(var(--safe-top) + 56px); left: 16px; right: 16px;
+      z-index: 100;
+      padding: 10px 14px;
+      background: rgba(255,107,78,.15);
+      border: 1px solid rgba(255,107,78,.4);
+      border-radius: 10px;
+      font-size: .78rem;
+      color: #ffb8a8;
+      text-align: center;
+      backdrop-filter: blur(8px);
+      animation: slide-down .3s ease;
+    }
+    .offline-banner.show { display: block; }
+    @keyframes slide-down {
+      from { transform: translateY(-10px); opacity: 0; }
+      to   { transform: translateY(0); opacity: 1; }
+    }
+
+    /* ── Update Toast ────────────────────────────────────────────────────── */
+    .update-toast {
+      display: none;
+      position: fixed; bottom: calc(var(--safe-bot) + 70px); left: 50%; transform: translateX(-50%);
+      z-index: 100;
+      padding: 10px 18px;
+      background: rgba(74,158,255,.2);
+      border: 1px solid var(--accent);
+      border-radius: 24px;
+      font-size: .78rem;
+      color: var(--accent);
+      cursor: pointer;
+      white-space: nowrap;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 0 20px var(--accent-glow);
+      animation: pop-in .3s cubic-bezier(.34,1.56,.64,1);
+    }
+    .update-toast.show { display: block; }
+    @keyframes pop-in {
+      from { transform: translateX(-50%) scale(.8); opacity: 0; }
+      to   { transform: translateX(-50%) scale(1);  opacity: 1; }
+    }
+
+    /* ── Responsive ──────────────────────────────────────────────────────── */
+    @media (max-width: 480px) {
+      .brand-text p { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Animated background -->
+<div class="bg">
+  <div class="stars"></div>
+  <div class="rain-layer" id="rain-layer"></div>
+  <div class="cloud-layer" id="cloud-layer"></div>
+</div>
+
+<!-- Offline banner -->
+<div class="offline-banner" id="offline-banner">
+  ⚠️ 目前離線 — 顯示最後快取的內容
+</div>
+
+<!-- Update toast -->
+<div class="update-toast" id="update-toast" onclick="location.reload()">
+  ✨ 有新版本可用 · 點擊更新
+</div>
+
+<!-- App shell -->
+<div class="shell">
+
+  <!-- Header -->
+  <header>
+    <div class="brand">
+      <div class="brand-icon">🌧️</div>
+      <div class="brand-text">
+        <h1>微雨窗前</h1>
+        <p>台灣氣象智能查詢站</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button id="install-btn" class="icon-btn" title="安裝 App">
+        <span>⬇</span><span>安裝</span>
+      </button>
+      <button class="icon-btn" id="refresh-btn" title="重新整理">🔄</button>
+      <button class="icon-btn" id="fullscreen-btn" title="全螢幕">⛶</button>
+    </div>
+  </header>
+
+  <!-- Main iframe -->
+  <div class="frame-wrap">
+    <div class="frame-loading" id="frame-loading">
+      <div class="loader-rain">
+        <div class="loader-drop"></div>
+        <div class="loader-drop"></div>
+        <div class="loader-drop"></div>
+        <div class="loader-drop"></div>
+        <div class="loader-drop"></div>
+      </div>
+      <p class="loader-text">正在召喚氣象資料⋯</p>
+    </div>
+    <iframe
+      id="weather-frame"
+      src="https://llmrobert-weather-ai-pwa.hf.space"
+      title="微雨窗前 氣象查詢"
+      loading="lazy"
+      allow="geolocation"
+      referrerpolicy="no-referrer-when-downgrade"
+    ></iframe>
+  </div>
+
+  <!-- Status bar -->
+  <div class="status-bar">
+    <div>
+      <span class="status-dot" id="status-dot"></span>
+      <span id="status-text">CWA 連線中</span>
+    </div>
+    <div class="status-right">
+      <span id="last-update">—</span>
+      <span>微雨窗前 PWA</span>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ── Rain & clouds generator ─────────────────────────────────────────────── */
+(function buildRain() {
+  const layer = document.getElementById('rain-layer');
+  const count = window.innerWidth < 480 ? 28 : 48;
+  for (let i = 0; i < count; i++) {
+    const d = document.createElement('div');
+    d.className = 'drop';
+    const h = 40 + Math.random() * 80;
+    d.style.cssText = `
+      left:${Math.random()*100}%;
+      height:${h}px;
+      opacity:${.2 + Math.random()*.4};
+      animation-duration:${1.2 + Math.random()*1.8}s;
+      animation-delay:-${Math.random()*3}s;
+    `;
+    layer.appendChild(d);
+  }
+
+  const cl = document.getElementById('cloud-layer');
+  [['-5%','40%','18vw','8vw',28],['-5%','68%','24vw','10vw',42],
+   ['-5%','22%','14vw','6vw',22]].forEach(([t,l,w,h,dur]) => {
+    const c = document.createElement('div');
+    c.className = 'cloud-shape';
+    c.style.cssText = `top:${t};left:${l};width:${w};height:${h};animation-duration:${dur}s;`;
+    cl.appendChild(c);
+  });
+})();
+
+/* ── iframe load ─────────────────────────────────────────────────────────── */
+const iframe  = document.getElementById('weather-frame');
+const loading = document.getElementById('frame-loading');
+const lastUpd = document.getElementById('last-update');
+
+iframe.addEventListener('load', () => {
+  loading.classList.add('hidden');
+  const now = new Date();
+  lastUpd.textContent = `更新 ${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}`;
+});
+
+/* ── Buttons ─────────────────────────────────────────────────────────────── */
+document.getElementById('refresh-btn').addEventListener('click', () => {
+  loading.classList.remove('hidden');
+  iframe.src = iframe.src;
+});
+
+document.getElementById('fullscreen-btn').addEventListener('click', () => {
+  const el = document.documentElement;
+  if (!document.fullscreenElement) el.requestFullscreen?.();
+  else document.exitFullscreen?.();
+});
+
+/* ── Online / Offline ────────────────────────────────────────────────────── */
+const dot    = document.getElementById('status-dot');
+const stTxt  = document.getElementById('status-text');
+const banner = document.getElementById('offline-banner');
+
+function setOnline(on) {
+  dot.className  = on ? 'status-dot' : 'status-dot offline';
+  stTxt.textContent = on ? 'CWA 連線中' : '離線模式';
+  banner.classList.toggle('show', !on);
+}
+window.addEventListener('online',  () => setOnline(true));
+window.addEventListener('offline', () => setOnline(false));
+setOnline(navigator.onLine);
+
+/* ── PWA Install prompt ──────────────────────────────────────────────────── */
+let deferredPrompt = null;
+const installBtn   = document.getElementById('install-btn');
+
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  installBtn.classList.add('visible');
+});
+
+installBtn.addEventListener('click', async () => {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  const { outcome } = await deferredPrompt.userChoice;
+  if (outcome === 'accepted') installBtn.classList.remove('visible');
+  deferredPrompt = null;
+});
+
+window.addEventListener('appinstalled', () => {
+  installBtn.classList.remove('visible');
+  deferredPrompt = null;
+});
+
+/* ── Service Worker registration ─────────────────────────────────────────── */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').then(reg => {
+      // Check for updates
+      reg.addEventListener('updatefound', () => {
+        const worker = reg.installing;
+        worker.addEventListener('statechange', () => {
+          if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+            document.getElementById('update-toast').classList.add('show');
+          }
+        });
+      });
+    }).catch(err => console.warn('SW registration failed:', err));
+
+    // Listen for SW messages
+    navigator.serviceWorker.addEventListener('message', e => {
+      if (e.data?.type === 'WEATHER_UPDATED') {
+        lastUpd.textContent = `已更新 ${new Date().toLocaleTimeString('zh-TW', {hour:'2-digit',minute:'2-digit'})}`;
+      }
+    });
+  });
+}
+</script>
+</body>
+</html>
